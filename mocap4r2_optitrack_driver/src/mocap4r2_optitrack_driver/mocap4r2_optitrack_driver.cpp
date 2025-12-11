@@ -134,31 +134,46 @@ OptitrackDriverNode::process_frame(sFrameOfMocapData * data)
 
   // Markers
   if (mocap4r2_markers_pub_->get_subscription_count() > 0) {
-    mocap4r2_msgs::msg::Markers msg;
-    msg.header.stamp = now() - frame_delay;
-    msg.header.frame_id = "map";
-    msg.frame_number = frame_number_;
+    for (int i = 0; i < data->nMarkerSets; i++) {
+      mocap4r2_msgs::msg::Markers msg;
+      msg.header.stamp = now() - frame_delay;
+      msg.header.frame_id = "map";
+      msg.frame_number = frame_number_;
+      msg.name = std::string(data->MocapData[i].szName);
+      for (int j = 0; j < data->MocapData[i].nMarkers; j++) {
+        MarkerData & marker_data = data->MocapData[i].Markers[j];
 
-    for (int i = 0; i < data->nLabeledMarkers; i++) {
-      bool Unlabeled = ((data->LabeledMarkers[i].params & 0x10) != 0);
-      bool ActiveMarker = ((data->LabeledMarkers[i].params & 0x20) != 0);
-      sMarker & marker_data = data->LabeledMarkers[i];
-      int modelID, markerID;
-      NatNet_DecodeID(marker_data.ID, &modelID, &markerID);
-
-      mocap4r2_msgs::msg::Marker marker;
-      marker.id_type = mocap4r2_msgs::msg::Marker::USE_INDEX;
-      marker.marker_index = i;
-      marker.translation.x = marker_data.x;
-      marker.translation.y = marker_data.y;
-      marker.translation.z = marker_data.z;
-      if (ActiveMarker || Unlabeled) {
+        mocap4r2_msgs::msg::Marker marker;
+        marker.id_type = mocap4r2_msgs::msg::Marker::USE_INDEX;
+        marker.marker_index = j;
+        marker.translation.x = marker_data[0];
+        marker.translation.y = marker_data[1];
+        marker.translation.z = marker_data[2];
         msg.markers.push_back(marker);
-      } else {
-        marker2rb[modelID].push_back(marker);
       }
+      mocap4r2_markers_pub_->publish(msg);
     }
-    mocap4r2_markers_pub_->publish(msg);
+
+    // for (int i = 0; i < data->nLabeledMarkers; i++) {
+    //   bool Unlabeled = ((data->LabeledMarkers[i].params & 0x10) != 0);
+    //   bool ActiveMarker = ((data->LabeledMarkers[i].params & 0x20) != 0);
+    //   sMarker & marker_data = data->LabeledMarkers[i];
+    //   int modelID, markerID;
+    //   NatNet_DecodeID(marker_data.ID, &modelID, &markerID);
+
+    //   mocap4r2_msgs::msg::Marker marker;
+    //   marker.id_type = mocap4r2_msgs::msg::Marker::USE_INDEX;
+    //   marker.marker_index = i;
+    //   marker.translation.x = marker_data.x;
+    //   marker.translation.y = marker_data.y;
+    //   marker.translation.z = marker_data.z;
+    //   if (ActiveMarker || Unlabeled) {
+    //     msg.markers.push_back(marker);
+    //   } else {
+    //     marker2rb[modelID].push_back(marker);
+    //   }
+    // }
+    // mocap4r2_markers_pub_->publish(msg);
   }
 
   if (mocap4r2_rigid_body_pub_->get_subscription_count() > 0) {
@@ -167,20 +182,34 @@ OptitrackDriverNode::process_frame(sFrameOfMocapData * data)
     msg_rb.header.frame_id = "map";
     msg_rb.frame_number = frame_number_;
 
-    for (int i = 0; i < data->nRigidBodies; i++) {
-      mocap4r2_msgs::msg::RigidBody rb;
+    for (int j = 0; j < data->nSkeletons; j++) {
+      for (int i = 0; i < data->Skeletons[j].nRigidBodies; i++) {
+        mocap4r2_msgs::msg::RigidBody rb;
 
-      rb.rigid_body_name = std::to_string(data->RigidBodies[i].ID);
-      rb.pose.position.x = data->RigidBodies[i].x;
-      rb.pose.position.y = data->RigidBodies[i].y;
-      rb.pose.position.z = data->RigidBodies[i].z;
-      rb.pose.orientation.x = data->RigidBodies[i].qx;
-      rb.pose.orientation.y = data->RigidBodies[i].qy;
-      rb.pose.orientation.z = data->RigidBodies[i].qz;
-      rb.pose.orientation.w = data->RigidBodies[i].qw;
-      rb.markers = marker2rb[data->RigidBodies[i].ID];
+        auto it = rigid_body_id_to_name_map.find(data->Skeletons[j].RigidBodyData[i].ID);
+        if (it == rigid_body_id_to_name_map.end()) {
+          RCLCPP_WARN_ONCE(
+            get_logger(),
+            "Rigid body ID %d not found in description data. "
+            "Make sure the server has been configured properly.",
+            data->Skeletons[j].RigidBodyData[i].ID);
 
-      msg_rb.rigidbodies.push_back(rb);
+          rb.rigid_body_name = "unknown";
+        } else {
+          rb.rigid_body_name = it->second;
+        }
+        rb.id = data->Skeletons[j].RigidBodyData[i].ID;
+        rb.pose.position.x = data->Skeletons[j].RigidBodyData[i].x;
+        rb.pose.position.y = data->Skeletons[j].RigidBodyData[i].y;
+        rb.pose.position.z = data->Skeletons[j].RigidBodyData[i].z;
+        rb.pose.orientation.x = data->Skeletons[j].RigidBodyData[i].qx;
+        rb.pose.orientation.y = data->Skeletons[j].RigidBodyData[i].qy;
+        rb.pose.orientation.z = data->Skeletons[j].RigidBodyData[i].qz;
+        rb.pose.orientation.w = data->Skeletons[j].RigidBodyData[i].qw;
+        rb.markers = marker2rb[data->Skeletons[j].RigidBodyData[i].ID];
+
+        msg_rb.rigidbodies.push_back(rb);
+      }
     }
 
     mocap4r2_rigid_body_pub_->publish(msg_rb);
@@ -217,6 +246,34 @@ OptitrackDriverNode::on_activate(const rclcpp_lifecycle::State & state)
   mocap4r2_markers_pub_->on_activate();
   mocap4r2_rigid_body_pub_->on_activate();
   RCLCPP_INFO(get_logger(), "Activated!\n");
+
+  sDataDescriptions * pDataDefs = nullptr;
+  std::cout << "getting description" << std::endl;
+  if (client->GetDataDescriptionList(&pDataDefs) == ErrorCode_OK && pDataDefs) {
+    std::cout << "getting description" << pDataDefs->nDataDescriptions << std::endl;
+    for (int i = 0; i < pDataDefs->nDataDescriptions; i++) {
+      sDataDescription & desc = pDataDefs->arrDataDescriptions[i];
+      if (desc.type == DataDescriptors::Descriptor_RigidBody) {
+        // Process rigid body description if needed
+      } else if (desc.type == DataDescriptors::Descriptor_Skeleton)
+      {
+        // Process skeleton description if needed
+        auto s_desc = desc.Data.SkeletonDescription;
+        std::cout << "Skeleton Name: " << s_desc->szName << std::endl;
+        std::cout << "Skeleton ID: " << s_desc->skeletonID << std::endl;
+        std::cout << "Number of Rigid Bodies: " << s_desc->nRigidBodies << std::endl;
+        for (int j = 0; j < s_desc->nRigidBodies; j++) {
+          auto rb_desc = s_desc->RigidBodies[j];
+          std::cout << "  Rigid Body Name: " << rb_desc.szName << std::endl;
+          std::cout << "  Rigid Body ID: " << rb_desc.ID << std::endl;
+
+          rigid_body_id_to_name_map[rb_desc.ID] = rb_desc.szName;
+        }
+      }
+      
+    }
+    
+  }
 
   return ControlledLifecycleNode::on_activate(state);
 }
