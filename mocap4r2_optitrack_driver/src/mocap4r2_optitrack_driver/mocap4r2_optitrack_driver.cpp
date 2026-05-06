@@ -182,6 +182,22 @@ OptitrackDriverNode::process_frame(sFrameOfMocapData * data)
     msg_rb.header.frame_id = "map";
     msg_rb.frame_number = frame_number_;
 
+    for (int i = 0; i < data->nRigidBodies; i++) {
+      mocap4r2_msgs::msg::RigidBody rb;
+
+      rb.rigid_body_name = std::to_string(data->RigidBodies[i].ID);
+      rb.pose.position.x = data->RigidBodies[i].x;
+      rb.pose.position.y = data->RigidBodies[i].y;
+      rb.pose.position.z = data->RigidBodies[i].z;
+      rb.pose.orientation.x = data->RigidBodies[i].qx;
+      rb.pose.orientation.y = data->RigidBodies[i].qy;
+      rb.pose.orientation.z = data->RigidBodies[i].qz;
+      rb.pose.orientation.w = data->RigidBodies[i].qw;
+      rb.markers = marker2rb[data->RigidBodies[i].ID];
+
+      msg_rb.rigidbodies.push_back(rb);
+    }
+
     for (int j = 0; j < data->nSkeletons; j++) {
       for (int i = 0; i < data->Skeletons[j].nRigidBodies; i++) {
         mocap4r2_msgs::msg::RigidBody rb;
@@ -266,13 +282,13 @@ OptitrackDriverNode::on_activate(const rclcpp_lifecycle::State & state)
           auto rb_desc = s_desc->RigidBodies[j];
           std::cout << "  Rigid Body Name: " << rb_desc.szName << std::endl;
           std::cout << "  Rigid Body ID: " << rb_desc.ID << std::endl;
-
-          rigid_body_id_to_name_map[rb_desc.ID] = rb_desc.szName;
+          int actual_id = (s_desc->skeletonID)*65536 + rb_desc.ID;
+          rigid_body_id_to_name_map[actual_id] = rb_desc.szName;
         }
       }
-      
+
     }
-    
+
   }
 
   return ControlledLifecycleNode::on_activate(state);
